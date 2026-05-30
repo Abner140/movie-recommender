@@ -2,6 +2,8 @@ import { Play } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+
 const Moviepage = () => {
   const { id } = useParams();
   const [movie, setMovie] = useState(null);
@@ -39,7 +41,7 @@ const Moviepage = () => {
       .catch((err) => console.error(err));
 
     // Try to get recommendations from our ALS model first
-    fetch(`http://localhost:5000/api/recommendations/similar/${id}?limit=10`)
+    fetch(`${API_URL}/recommendations/similar/${id}?limit=10`)
       .then((res) => res.json())
       .then((data) => {
         if (data.recommendations && data.recommendations.length > 0) {
