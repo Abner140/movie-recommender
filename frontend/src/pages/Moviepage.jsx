@@ -18,19 +18,13 @@ const Moviepage = () => {
   };
 
   useEffect(() => {
+    // Fetch movie details from TMDB
     fetch(`https://api.themoviedb.org/3/movie/${id}?language=en-US`, options)
       .then((res) => res.json())
       .then((res) => setMovie(res))
       .catch((err) => console.error(err));
 
-    fetch(
-      `https://api.themoviedb.org/3/movie/${id}/recommendations?language=en-US&page=1`,
-      options
-    )
-      .then((res) => res.json())
-      .then((res) => setRecommendations(res.results || []))
-      .catch((err) => console.error(err));
-
+    // Fetch trailer from TMDB
     fetch(
       `https://api.themoviedb.org/3/movie/${id}/videos?language=en-US`,
       options
@@ -43,6 +37,54 @@ const Moviepage = () => {
         setTrailerKey(trailer?.key || null);
       })
       .catch((err) => console.error(err));
+
+    // Try to get recommendations from our ALS model first
+    fetch(`http://localhost:5000/api/recommendations/similar/${id}?limit=10`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.recommendations && data.recommendations.length > 0) {
+          // Get movie details from TMDB for each recommended movie
+          const tmdbIds = data.recommendations.map(r => r.tmdbId);
+          return Promise.all(
+            tmdbIds.map(tmdbId => 
+              fetch(`https://api.themoviedb.org/3/movie/${tmdbId}?language=en-US`, options)
+                .then(res => res.json())
+                .catch(() => null)
+            )
+          );
+        }
+        throw new Error("No recommendations from model");
+      })
+      .then((movies) => {
+        const validMovies = movies.filter(m => m && m.id);
+        if (validMovies.length > 0) {
+          setRecommendations(validMovies);
+        } else {
+          // Fallback to TMDB recommendations
+          return fetch(
+            `https://api.themoviedb.org/3/movie/${id}/recommendations?language=en-US&page=1`,
+            options
+          );
+        }
+      })
+      .catch((err) => {
+        // Fallback to TMDB recommendations if ALS model fails
+        console.log("ALS recommendations unavailable, using TMDB fallback");
+        return fetch(
+          `https://api.themoviedb.org/3/movie/${id}/recommendations?language=en-US&page=1`,
+          options
+        );
+      })
+      .then((res) => {
+        if (res && res.ok) return res.json();
+        return null;
+      })
+      .then((data) => {
+        if (data && data.results) {
+          setRecommendations(data.results);
+        }
+      })
+      .catch((err) => console.error("Error fetching recommendations:", err));
   }, [id]);
 
   if (!movie) {

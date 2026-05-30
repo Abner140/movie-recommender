@@ -6,6 +6,8 @@ export async function connectToDB() {
     console.log("MongoDB Connected: ", conn.connection.host);
   } catch (error) {
     console.log("Error connecting to MongoDB: ", error.message);
-    process.exit(1);
+    // Do not exit process: database is optional for recommendation API
+    // Allow server to continue running even if MongoDB connection fails
+    return;
   }
 }

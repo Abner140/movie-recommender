@@ -6,6 +6,8 @@ import bcryptjs from "bcryptjs";
 import jwt from "jsonwebtoken";
 import cookieParser from "cookie-parser";
 import cors from "cors";
+import { loadRecommendationData } from "./services/recommendationData.js";
+import recommendationRoutes from "./routes/recommendations.js";
 
 dotenv.config();
 
@@ -148,7 +150,20 @@ app.post("/api/logout", async (req, res) => {
   res.status(200).json({ message: "Logged out successfully" });
 });
 
-app.listen(PORT, () => {
+// ==================== Recommendation API ====================
+app.use("/api", recommendationRoutes);
+// ==================== End Recommendation API ====================
+
+app.listen(PORT, async () => {
   connectToDB();
+  
+  // Load recommendation data into memory
+  try {
+    await loadRecommendationData();
+    console.log(`Recommendation model loaded successfully`);
+  } catch (error) {
+    console.error(`Failed to load recommendation model:`, error);
+  }
+  
   console.log(`Server is running on http://localhost:${PORT}`);
 });
