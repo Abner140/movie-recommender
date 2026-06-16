@@ -14,12 +14,37 @@ dotenv.config();
 const app = express();
 
 const PORT = process.env.PORT || 5000;
+const isProduction = process.env.NODE_ENV === "production";
+const cookieOptions = {
+  httpOnly: true,
+  secure: isProduction && process.env.USE_HTTPS === "true",
+  sameSite: isProduction ? "strict" : "lax",
+};
+
+const allowedOrigins = [
+  process.env.CLIENT_URL,
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+];
+
+const corsOptions = {
+  origin: (origin, callback) => {
+    if (!origin) {
+      return callback(null, true);
+    }
+    if (allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    callback(new Error(`CORS policy does not allow access from ${origin}`));
+  },
+  credentials: true,
+};
 
  // Middlewares
 
  app.use(express.json());
  app.use(cookieParser());
- app.use(cors({origin: process.env.CLIENT_URL, credentials: true}))
+ app.use(cors(corsOptions));
 
 app.get("/", (req, res) => {
   res.send("hello world!");
@@ -63,11 +88,7 @@ app.get("/", (req, res) => {
         expiresIn: "7d",
       });
 
-      res.cookie("token", token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "strict",
-      });
+      res.cookie("token", token, cookieOptions);
     }
 
     return res
@@ -102,11 +123,7 @@ app.post("/api/login", async (req, res) => {
         expiresIn: "7d",
       });
 
-      res.cookie("token", token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "strict",
-      });
+      res.cookie("token", token, cookieOptions);
     }
 
     return res

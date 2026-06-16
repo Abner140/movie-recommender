@@ -1,0 +1,139 @@
+services:
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: movie-backend
+    env_file:
+      - ../backend/.env
+    environment:
+      - MONGO_URI=mongodb://mongodb:27017/moviehub
+      - CLIENT_URL=http://localhost:5173
+    ports:
+      - "5000:5000"
+    volumes:
+      - ../backend/data:/usr/src/app/data:ro
+    depends_on:
+      - mongodb
+      - hadoop-master
+    networks:
+      - movie-net
+
+  mongodb:
+    image: mongo:6.0.17
+    container_name: movie-mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    networks:
+      - movie-net
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: http://localhost:5000/api
+    container_name: movie-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+    networks:
+      - movie-net
+
+  hadoop-master:
+    image: bde2020/hadoop-base:2.0.0-hadoop3.2.1-java8
+    container_name: hadoop-master
+    hostname: hadoop-master
+    env_file:
+      - ../moviehub10-yarn/config/hadoop/hadoop.env
+    ports:
+      - "9870:9870"
+      - "8088:8088"
+      - "8042:8042"
+    volumes:
+      - ../moviehub10-yarn/config/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml
+      - ../moviehub10-yarn/config/hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml
+      - ../moviehub10-yarn/config/hadoop/yarn-site.xml:/opt/hadoop/etc/hadoop/yarn-site.xml
+      - ../moviehub10-yarn/scripts/start-hadoop-master.sh:/start-hadoop-master.sh
+      - hadoop-data:/opt/hadoop/data
+    command: ["/start-hadoop-master.sh"]
+    networks:
+      - movie-net
+
+  hadoop-worker1:
+    image: bde2020/hadoop-base:2.0.0-hadoop3.2.1-java8
+    container_name: hadoop-worker1
+    hostname: hadoop-worker1
+    env_file:
+      - ../moviehub10-yarn/config/hadoop/hadoop.env
+    ports:
+      - "8043:8042"
+    volumes:
+      - ../moviehub10-yarn/config/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml
+      - ../moviehub10-yarn/config/hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml
+      - ../moviehub10-yarn/config/hadoop/yarn-site.xml:/opt/hadoop/etc/hadoop/yarn-site.xml
+      - ../moviehub10-yarn/scripts/start-hadoop-worker.sh:/start-hadoop-worker.sh
+      - hadoop-data-worker1:/opt/hadoop/data
+    command: ["/start-hadoop-worker.sh"]
+    depends_on:
+      - hadoop-master
+    networks:
+      - movie-net
+
+  hadoop-worker2:
+    image: bde2020/hadoop-base:2.0.0-hadoop3.2.1-java8
+    container_name: hadoop-worker2
+    hostname: hadoop-worker2
+    env_file:
+      - ../moviehub10-yarn/config/hadoop/hadoop.env
+    ports:
+      - "8044:8042"
+    volumes:
+      - ../moviehub10-yarn/config/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml
+      - ../moviehub10-yarn/config/hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml
+      - ../moviehub10-yarn/config/hadoop/yarn-site.xml:/opt/hadoop/etc/hadoop/yarn-site.xml
+      - ../moviehub10-yarn/scripts/start-hadoop-worker.sh:/start-hadoop-worker.sh
+      - hadoop-data-worker2:/opt/hadoop/data
+    command: ["/start-hadoop-worker.sh"]
+    depends_on:
+      - hadoop-master
+    networks:
+      - movie-net
+
+  spark-client:
+    image: jupyter/pyspark-notebook:spark-3.2.1
+    container_name: spark-client
+    hostname: spark-client
+    user: root
+    environment:
+      - GRANT_SUDO=yes
+      - JUPYTER_ENABLE_LAB=yes
+      - HADOOP_CONF_DIR=/opt/hadoop/etc/hadoop
+    ports:
+      - "8888:8888"
+      - "4040:4040"
+    volumes:
+      - ../moviehub10-yarn/config/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml
+      - ../moviehub10-yarn/config/hadoop/yarn-site.xml:/opt/hadoop/etc/hadoop/yarn-site.xml
+      - ../moviehub10-yarn/notebooks:/home/jovyan/work/notebooks
+      - ../moviehub10-yarn/data:/home/jovyan/work/data
+    depends_on:
+      - hadoop-master
+      - hadoop-worker1
+      - hadoop-worker2
+    networks:
+      - movie-net
+
+volumes:
+  hadoop-data:
+  hadoop-data-worker1:
+  hadoop-data-worker2:
+  mongo-data:
+
+networks:
+  movie-net:
+    driver: bridge

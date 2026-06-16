@@ -8,6 +8,8 @@ const Moviepage = () => {
   const { id } = useParams();
   const [movie, setMovie] = useState(null);
   const [recommendations, setRecommendations] = useState([]);
+  const [recommendationStatus, setRecommendationStatus] = useState("loading");
+  const [recommendationError, setRecommendationError] = useState(null);
   const [trailerKey, setTrailerKey] = useState(null);
 
   const options = {
@@ -20,6 +22,10 @@ const Moviepage = () => {
   };
 
   useEffect(() => {
+    setRecommendationStatus("loading");
+    setRecommendationError(null);
+    setRecommendations([]);
+
     // Fetch movie details from TMDB
     fetch(`https://api.themoviedb.org/3/movie/${id}?language=en-US`, options)
       .then((res) => res.json())
@@ -40,53 +46,88 @@ const Moviepage = () => {
       })
       .catch((err) => console.error(err));
 
-    // Try to get recommendations from our ALS model first
-    fetch(`${API_URL}/recommendations/similar/${id}?limit=10`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.recommendations && data.recommendations.length > 0) {
-          // Get movie details from TMDB for each recommended movie
-          const tmdbIds = data.recommendations.map(r => r.tmdbId);
-          return Promise.all(
-            tmdbIds.map(tmdbId => 
-              fetch(`https://api.themoviedb.org/3/movie/${tmdbId}?language=en-US`, options)
-                .then(res => res.json())
-                .catch(() => null)
-            )
-          );
+    // Get recommendations from our ALS model and fallback to TMDB when necessary
+    (async () => {
+      try {
+        const recUrl = `${API_URL}/recommendations/similar/${id}?limit=10`;
+        const recRes = await fetch(recUrl);
+
+        if (!recRes.ok) {
+          const errorText = await recRes.text().catch(() => "Unable to read error body");
+          console.error("Recommendation backend error", recRes.status, errorText);
+          setRecommendationError(`Backend error ${recRes.status}: ${errorText}`);
+          setRecommendationStatus("error");
+          setRecommendations([]);
+          return;
         }
-        throw new Error("No recommendations from model");
-      })
-      .then((movies) => {
-        const validMovies = movies.filter(m => m && m.id);
-        if (validMovies.length > 0) {
-          setRecommendations(validMovies);
-        } else {
-          // Fallback to TMDB recommendations
-          return fetch(
+
+        const data = await recRes.json();
+        const recs = Array.isArray(data?.recommendations) ? data.recommendations : [];
+
+        if (recs.length === 0) {
+          // Fallback: use TMDB recommendations if model has none
+          const fallbackRes = await fetch(
             `https://api.themoviedb.org/3/movie/${id}/recommendations?language=en-US&page=1`,
             options
           );
+
+          if (!fallbackRes.ok) {
+            console.error("TMDB fallback error", fallbackRes.status);
+            setRecommendationError(`TMDB fallback error ${fallbackRes.status}`);
+            setRecommendationStatus("error");
+            setRecommendations([]);
+            return;
+          }
+
+          const fallbackData = await fallbackRes.json();
+          const fallbackMovies = Array.isArray(fallbackData.results)
+            ? fallbackData.results.slice(0, 10)
+            : [];
+
+          if (fallbackMovies.length > 0) {
+            setRecommendations(fallbackMovies);
+            setRecommendationStatus("has_recommendations");
+            return;
+          }
+
+          setRecommendations([]);
+          setRecommendationStatus("no_model_recommendations");
+          return;
         }
-      })
-      .catch((err) => {
-        // Fallback to TMDB recommendations if ALS model fails
-        console.log("ALS recommendations unavailable, using TMDB fallback");
-        return fetch(
-          `https://api.themoviedb.org/3/movie/${id}/recommendations?language=en-US&page=1`,
-          options
+
+        const movies = await Promise.all(
+          recs.map(async (r) => {
+            const tmdbId = r.tmdbId;
+            if (!tmdbId) return null;
+
+            try {
+              const res = await fetch(
+                `https://api.themoviedb.org/3/movie/${tmdbId}?language=en-US`,
+                options
+              );
+              if (!res.ok) return null;
+              return await res.json();
+            } catch (error) {
+              return null;
+            }
+          })
         );
-      })
-      .then((res) => {
-        if (res && res.ok) return res.json();
-        return null;
-      })
-      .then((data) => {
-        if (data && data.results) {
-          setRecommendations(data.results);
+
+        const validMovies = movies.filter((m) => m && m.id);
+        if (validMovies.length > 0) {
+          setRecommendations(validMovies);
+          setRecommendationStatus("has_recommendations");
+        } else {
+          setRecommendations([]);
+          setRecommendationStatus("no_model_recommendations");
         }
-      })
-      .catch((err) => console.error("Error fetching recommendations:", err));
+      } catch (err) {
+        console.error("Error fetching recommendations:", err);
+        setRecommendationError(err?.message || "Unknown network error");
+        setRecommendationStatus("error");
+        setRecommendations([]);
+      }
+    })();
   }, [id]);
 
   if (!movie) {
@@ -228,12 +269,29 @@ const Moviepage = () => {
         </div>
       </div>
 
-      {recommendations.length > 0 && (
-        <div className="p-8">
-          <h2 className="text-2xl font-semibold mb-4">
-            You might also like...
-          </h2>
+      <div className="p-8">
+        <h2 className="text-2xl font-semibold mb-4">You might also like...</h2>
 
+        {recommendationStatus === "loading" && (
+          <p className="text-gray-400">Chargement des recommandations...</p>
+        )}
+
+        {recommendationStatus === "no_model_recommendations" && (
+          <p className="text-gray-400">
+            Aucune recommandation disponible pour ce film dans le modèle.
+          </p>
+        )}
+
+        {recommendationStatus === "error" && (
+          <div className="text-red-400">
+            <p>Erreur lors de la récupération des recommandations.</p>
+            {recommendationError && (
+              <p className="text-sm text-red-300">{recommendationError}</p>
+            )}
+          </div>
+        )}
+
+        {recommendations.length > 0 && (
           <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
             {recommendations.slice(0, 10).map((rec) => (
               <div
@@ -255,8 +313,8 @@ const Moviepage = () => {
               </div>
             ))}
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };
