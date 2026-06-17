@@ -124,22 +124,21 @@ Diagramme simplifié :
 flowchart LR
 	subgraph Offline[Pipeline offline]
 		ML[MovieLens data] --> HDFS[HDFS]
-		HDFS --> PySpark[PySpark (ALS training)]
+		HDFS --> PySpark["PySpark - ALS training"]
 		PySpark --> Items[item_factors_final.csv]
 	end
 
 	subgraph Online[Service online]
-		Items --> Backend[Backend Node.js / Express]
-		Backend --> Mongo[MongoDB (users, sessions, metadata)]
-		Backend --> TMDB[TMDB API (metadata & fallback)]
-		Backend --> Frontend[Frontend React / Vite]
+		Items --> Backend["Backend Node.js / Express"]
+		Backend --> Mongo["MongoDB - users, sessions, metadata"]
+		Backend --> TMDB["TMDB API - metadata and fallback"]
+		Backend --> Frontend["Frontend React / Vite"]
 		Frontend --> User[Utilisateur]
 	end
 
 	style Offline fill:#f9f,stroke:#333,stroke-width:1px
 	style Online fill:#9f9,stroke:#333,stroke-width:1px
 
-	%%  fallback lorsque le modèle n'a pas la donnée
 	Backend -.->|fallback| TMDB
 ```
 
